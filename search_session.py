@@ -962,6 +962,7 @@ class SearchSession:
                 browser_budget=self.browser_budget,
                 scholarly_search=bool(self.config.get("scholarly_search", True)),
                 youcom_search=bool(self.config.get("youcom_search", False)),
+                webrouter_search=bool(self.config.get("webrouter_search", False)),
             )
 
             web_search_end = time.time()

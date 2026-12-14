@@ -32,6 +32,7 @@ import hashlib
 import random
 import asyncio
 import logging
+import threading
 from dataclasses import dataclass
 from typing import List, Dict, Any, Optional, Tuple
 from html import escape as html_escape
@@ -405,6 +406,76 @@ class YouComEngine(BaseEngine):
                 source=self.name,
             ))
         return results[:max_results]
+
+
+class WebRouterEngine(BaseEngine):
+    """Keyless web search through WebRouter (https://github.com/Nimbleway/webrouter).
+
+    Opt-in: appended only when search_and_download(webrouter_search=True).
+    WebRouter tries keyless search providers in order and returns the first
+    one that answers, so one provider being down or rate-limited does not
+    empty this engine. It never reads provider API keys from the environment
+    (use_environment=False). Needs the optional ``webrouter`` package
+    (Python 3.11+); without it the engine logs a warning and returns [].
+    """
+
+    name = "webrouter"
+    _router = None
+    _router_lock = threading.Lock()
+
+    def __init__(self, timeout: float = 20.0):
+        self.timeout = timeout
+
+    @classmethod
+    def _get_router(cls):
+        # One shared router per process, so its provider cooldowns carry
+        # across searches.
+        if cls._router is None:
+            with cls._router_lock:
+                if cls._router is None:
+                    from web_router import WebRouter
+                    cls._router = WebRouter(use_environment=False)
+        return cls._router
+
+    async def search(self, keyword: str, *, max_results: int = 25) -> List[SearchResult]:
+        try:
+            router = self._get_router()
+        except ImportError:
+            logging.warning("WebRouter search skipped: the webrouter package is not installed (pip install webrouter; Python 3.11+)")
+            return []
+        except Exception as e:
+            logging.warning("WebRouter search error: %s", e)
+            return []
+        # WebRouter's client is synchronous, so run it in a thread like Tavily.
+        loop = asyncio.get_event_loop()
+        try:
+            response = await loop.run_in_executor(
+                None,
+                lambda: router.search(
+                    keyword,
+                    max_results=max(1, min(int(max_results), 20)),
+                    timeout=self.timeout,
+                    data_apis=False,
+                ),
+            )
+        except Exception as e:
+            logging.warning("WebRouter search error: %s", e)
+            return []
+        results: List[SearchResult] = []
+        for item in getattr(response, "results", None) or []:
+            url = getattr(item, "url", None)
+            if not isinstance(url, str) or not url.startswith("http"):
+                continue
+            body = getattr(item, "description", None) or (getattr(item, "content", None) or "")[:500]
+            results.append(SearchResult(
+                title=getattr(item, "title", None) or "",
+                href=url,
+                body=body,
+                source=self.name,
+            ))
+            if len(results) >= max_results:
+                break
+        return results
 
 
 class TavilyEngine(BaseEngine):
@@ -870,7 +941,8 @@ async def search_and_download(keyword: str, out_dir: str = "downloaded_webpages"
                               include_wikipedia: bool = False,
                               browser_budget: Optional["local_fetch.BrowserBudget"] = None,
                               scholarly_search: bool = True,
-                              youcom_search: bool = False) -> List[Dict[str, Any]]:
+                              youcom_search: bool = False,
+                              webrouter_search: bool = False) -> List[Dict[str, Any]]:
     engines: List[BaseEngine] = []
     
     # 1) Tavily first (most reliable, requires API key)
@@ -908,6 +980,10 @@ async def search_and_download(keyword: str, out_dir: str = "downloaded_webpages"
     # 5) You.com hosted search (optional; keyless MCP free profile — no API key)
     if youcom_search:
         engines.append(YouComEngine())
+
+    # 5b) WebRouter (optional; keyless, falls back across providers)
+    if webrouter_search:
+        engines.append(WebRouterEngine())
 
     # 6) SearxNG fallback (auto-discover a healthy instance)
     engines.append(SearxNGEngine())

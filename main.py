@@ -53,6 +53,7 @@ def main():
     parser.add_argument("--web_concurrency", type=int, default=None, help="Concurrent web downloads")
     parser.add_argument("--include_wikipedia", action="store_true", default=None, help="Include Wikipedia in web search")
     parser.add_argument("--youcom_search", action="store_true", default=None, help="Include keyless You.com hosted search (MCP free profile)")
+    parser.add_argument("--webrouter_search", action="store_true", default=None, help="Include keyless WebRouter search (needs the webrouter package, Python 3.11+)")
     args = parser.parse_args()
 
     config = load_config(args.config)
@@ -68,6 +69,7 @@ def main():
     web_concurrency = _positive_int("web_concurrency", _cfg(config, "web_concurrency", args.web_concurrency, 8))
     include_wikipedia = bool(_cfg(config, "include_wikipedia", args.include_wikipedia, False))
     youcom_search = bool(_cfg(config, "youcom_search", args.youcom_search, False))
+    webrouter_search = bool(_cfg(config, "webrouter_search", args.webrouter_search, False))
     llm_provider = _cfg(llm_config, "provider", args.llm_provider, "ollama")
     llm_model = _cfg(llm_config, "model", args.llm_model, None)
     rag_model = _cfg(config, "rag_model", args.rag_model, "gemma")
@@ -78,6 +80,7 @@ def main():
         "include_wikipedia": include_wikipedia,
         "web_search": web_search_enabled,
         "youcom_search": youcom_search,
+        "webrouter_search": webrouter_search,
     })
 
     session = SearchSession(
