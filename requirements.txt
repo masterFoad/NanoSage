@@ -24,4 +24,7 @@ openai          # For OpenAI API and OpenAI-compatible LiteLLM gateways
 
 # Tavily Search API
 langchain-tavily
+
+# Optional keyless WebRouter engine (webrouter_search: true); needs Python 3.11+
+# webrouter>=0.18,<0.19
 python-dotenv
